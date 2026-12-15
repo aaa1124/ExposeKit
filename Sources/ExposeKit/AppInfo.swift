@@ -6,9 +6,8 @@ enum AppInfo {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
 
-    /// Replace this before publishing so "Check for Updates…" and "Source"
-    /// point at your repository.
+    /// Repository links used by the Settings window and diagnostics.
+    /// The update feed URL lives in Resources/Info.plist (`SUFeedURL`).
     static let repositoryURL = URL(string: "https://github.com/aaa1124/ExposeKit")!
-    static let releasesURL = repositoryURL.appendingPathComponent("releases")
     static let issuesURL = repositoryURL.appendingPathComponent("issues")
 }

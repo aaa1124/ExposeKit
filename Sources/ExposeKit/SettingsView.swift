@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var loginItem: LoginItemController
     let onRefresh: () -> Void
+    let onCheckForUpdates: () -> Void
 
     @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted
     @State private var inputMonitoringGranted = Permissions.isInputMonitoringGranted
@@ -109,6 +110,10 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
+                    Button("Check for Updates…") {
+                        onCheckForUpdates()
+                    }
+                    .controlSize(.small)
                     Link("Source", destination: AppInfo.repositoryURL)
                         .font(.caption)
                 }

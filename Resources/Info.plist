@@ -28,6 +28,16 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>SUFeedURL</key>
+    <string>https://github.com/aaa1124/ExposeKit/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>YeawmQVlb9pR02bH42TqF2Rbg1+Km8gGJ6ihGySgEis=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <false/>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHumanReadableCopyright</key>

@@ -8,6 +8,9 @@ let package = Package(
         .executable(name: "ExposeKit", targets: ["ExposeKit"]),
         .library(name: "ExposeKitCore", targets: ["ExposeKitCore"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.0"),
+    ],
     targets: [
         .target(
             name: "ExposeKitCore",
@@ -15,7 +18,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "ExposeKit",
-            dependencies: ["ExposeKitCore"],
+            dependencies: ["ExposeKitCore", .product(name: "Sparkle", package: "Sparkle")],
             path: "Sources/ExposeKit"
         ),
         .testTarget(

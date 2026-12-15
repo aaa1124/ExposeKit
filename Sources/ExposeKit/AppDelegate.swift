@@ -1,5 +1,6 @@
 import AppKit
 import ExposeKitCore
+import Sparkle
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -7,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let loginItem = LoginItemController()
     private let closeButtonOverlay = CloseButtonOverlayController()
     private let appIconOverlay = AppIconOverlayController()
+    private var updaterController: SPUStandardUpdaterController!
     private var monitor: MissionControlMonitor!
     private var statusBar: StatusBarController!
     private var onboardingWindow: OnboardingWindowController?
@@ -19,6 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        updaterController = SPUStandardUpdaterController(
+            startingUpdater: true,
+            updaterDelegate: nil,
+            userDriverDelegate: nil
+        )
         monitor = MissionControlMonitor(
             settings: settings,
             closeButtonOverlay: closeButtonOverlay,
@@ -27,7 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar = StatusBarController(
             settings: settings,
             loginItem: loginItem,
-            monitor: monitor
+            monitor: monitor,
+            updaterController: updaterController
         )
 
         DistributedNotificationCenter.default().addObserver(

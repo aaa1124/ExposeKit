@@ -32,9 +32,13 @@ or artwork from the original app.
 - **Onboarding** for Accessibility and Input Monitoring, with a direct link to the right System
   Settings pane.
 - **Start at login** through `SMAppService` (macOS 13+), with the UI reporting registration errors.
+- **In-app updates** through [Sparkle](https://sparkle-project.org/): **Check for Updates…**
+  downloads, verifies, installs, and relaunches automatically. Updates are hosted on this
+  repository's GitHub Releases.
 - **Diagnostics** from the menu: copies the current Mission Control window/thumbnail state to the
   clipboard for bug reports (window titles are omitted).
-- No analytics, no screen recording, no network access for window data.
+- No analytics, no screen recording, no network access for window data. Update checks only request
+  the appcast and update archive from GitHub Releases.
 
 ## Requirements
 
@@ -67,11 +71,12 @@ Universal build (Apple silicon + Intel):
 UNIVERSAL=1 ./Scripts/build-app.sh
 ```
 
-The app is **ad-hoc signed** by the build script. That is enough for local use, but macOS ties
-Accessibility permission to the app's code identity: if you rebuild the binary, you may need to
-remove and re-add ExposeKit in the permissions pane for your macOS version (Accessibility on
-macOS 13–26, Device Control and Data Access on macOS 27.0–27.2, System & App Protection Override
-on macOS 27.3+). For distribution, sign with a Developer ID and notarize.
+The build script embeds Sparkle and ad-hoc signs the app and Sparkle's nested helpers. That is
+enough for local use, but macOS ties Accessibility permission to the app's code identity: if you
+rebuild or update the binary, you may need to remove and re-add ExposeKit in the permissions pane
+for your macOS version (Accessibility on macOS 13–26, Device Control and Data Access on macOS
+27.0–27.2, System & App Protection Override on macOS 27.3+). For distribution, sign with a
+Developer ID and notarize.
 
 ### First launch
 
@@ -87,7 +92,7 @@ on macOS 27.3+). For distribution, sign with a Developer ID and notarize.
 2. Grant **Input Monitoring** if you want the keyboard shortcuts.
 3. Open Mission Control (swipe up, `⌃↑`, or F3). Hover a window; a white close button appears on its
    top-left corner.
-4. The menu-bar icon opens Settings, Refresh, Diagnostics, and Quit.
+4. The menu-bar icon opens Settings, Refresh, Diagnostics, Check for Updates, About, and Quit.
 
 ## How it works
 
@@ -182,19 +187,42 @@ Control performs its normal activation/dismissal animation.
   geometry.
 - Login item registration requires the app to live in a stable location (ideally `/Applications`).
   Ad-hoc signed builds may be rejected by `SMAppService`; the Settings UI reports the error.
+- In-app updates are authenticated with Sparkle's EdDSA signature, so they work even for ad-hoc
+  signed builds. However, because each build has a different ad-hoc code identity, macOS may drop
+  Accessibility and Input Monitoring after an update; re-add ExposeKit in System Settings if needed.
+- Builds from before Sparkle was integrated (v0.1.0) cannot update themselves in-app; install the
+  first Sparkle-enabled release manually once.
 - Do not run ExposeKit alongside the closed-source Mission Control Plus. Both draw a close button at
   the same top-left corner of each thumbnail, so the overlays will sit on top of each other.
 
 ## Development
 
-The repository URL in `Sources/ExposeKit/AppInfo.swift` drives “Check for Updates…” and the
-Source link.
+The Source link uses the repository URL in `Sources/ExposeKit/AppInfo.swift`. “Check for Updates…”
+is handled by Sparkle using `SUFeedURL` and `SUPublicEDKey` in `Resources/Info.plist`.
 
 ```bash
 swift test
 EXPOSEKIT_DEBUG=1 build/ExposeKit.app/Contents/MacOS/ExposeKit
 tail -f ~/Library/Logs/ExposeKit/exposekit-debug.log
 ```
+
+### Releasing an update
+
+Releases are built and published by `.github/workflows/release.yml` when a `v*` tag is pushed. The
+workflow builds a universal app, zips it with `ditto`, signs the archive with Sparkle's EdDSA key,
+generates `appcast.xml`, and attaches both files to the GitHub Release. The app's
+`SUFeedURL` points at `releases/latest/download/appcast.xml`, so no separate feed hosting is needed.
+
+1. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist` and commit.
+2. Tag the commit with the matching version, e.g. `git tag v0.2.0`.
+3. Push the commit and tag.
+
+The workflow requires the repository secret `SPARKLE_ED_KEY`, containing the private EdDSA key used
+by `generate_appcast`. Its public counterpart is the `SUPublicEDKey` value in
+`Resources/Info.plist`. Generate a keypair once with Sparkle's `generate_keys` tool, add the public
+key to `Info.plist`, and store the private key only in GitHub Actions secrets (never commit it).
+The release workflow fails if the tag does not match `CFBundleShortVersionString`, or if
+`CFBundleVersion` is not greater than the build in the latest published appcast.
 
 The debug log is off unless `EXPOSEKIT_DEBUG=1` (or the `debugLogging` preference is true), and
 records event-tap installation, Mission Control open/close, captured thumbnail counts, overlay

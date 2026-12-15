@@ -1,5 +1,6 @@
 import AppKit
 import ExposeKitCore
+import Sparkle
 import SwiftUI
 
 @MainActor
@@ -7,13 +8,20 @@ final class StatusBarController: NSObject {
     private let settings: SettingsStore
     private let loginItem: LoginItemController
     private let monitor: MissionControlMonitor
+    private let updaterController: SPUStandardUpdaterController
     private let statusItem: NSStatusItem
     private var settingsWindow: NSWindow?
 
-    init(settings: SettingsStore, loginItem: LoginItemController, monitor: MissionControlMonitor) {
+    init(
+        settings: SettingsStore,
+        loginItem: LoginItemController,
+        monitor: MissionControlMonitor,
+        updaterController: SPUStandardUpdaterController
+    ) {
         self.settings = settings
         self.loginItem = loginItem
         self.monitor = monitor
+        self.updaterController = updaterController
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
@@ -46,7 +54,7 @@ final class StatusBarController: NSObject {
 
         menu.addItem(.separator())
 
-        let updatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(openReleases), keyEquivalent: "")
+        let updatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         updatesItem.target = self
         menu.addItem(updatesItem)
 
@@ -74,6 +82,9 @@ final class StatusBarController: NSObject {
                 loginItem: loginItem,
                 onRefresh: { [weak self] in
                     self?.monitor.refreshNow()
+                },
+                onCheckForUpdates: { [weak self] in
+                    self?.checkForUpdates()
                 }
             )
             let controller = NSHostingController(rootView: view)
@@ -141,8 +152,8 @@ final class StatusBarController: NSObject {
         return lines.joined(separator: "\n")
     }
 
-    @objc private func openReleases() {
-        NSWorkspace.shared.open(AppInfo.releasesURL)
+    @objc private func checkForUpdates() {
+        updaterController.checkForUpdates(nil)
     }
 
     @objc private func showAbout() {

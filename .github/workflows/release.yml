@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Resolve Swift packages
+        run: swift package resolve
+
+      - name: Unit tests
+        run: swift test
+
+      - name: Build universal app
+        run: UNIVERSAL=1 ./Scripts/build-app.sh release
+
+      - name: Verify build
+        run: |
+          lipo -info build/ExposeKit.app/Contents/MacOS/ExposeKit
+          codesign --verify --deep --strict build/ExposeKit.app
+          test -f build/ExposeKit.app/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle
+
+      - name: Package update archive
+        id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PLIST="build/ExposeKit.app/Contents/Info.plist"
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$TAG_VERSION" != "$VERSION" ]]; then
+            echo "error: tag ${GITHUB_REF_NAME} does not match CFBundleShortVersionString ${VERSION}" >&2
+            exit 1
+          fi
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            PREVIOUS_APPCAST="$(curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/appcast.xml" || true)"
+            PREVIOUS_BUILD="$(printf '%s' "$PREVIOUS_APPCAST" | grep -o '<sparkle:version>[^<]*</sparkle:version>' | head -1 | sed 's/<[^>]*>//g' || true)"
+            if [[ -n "$PREVIOUS_BUILD" && "$BUILD" -le "$PREVIOUS_BUILD" ]]; then
+              echo "error: CFBundleVersion ${BUILD} must be greater than latest released build ${PREVIOUS_BUILD}" >&2
+              exit 1
+            fi
+          fi
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/ExposeKit.app "dist/ExposeKit-${VERSION}.zip"
+
+      - name: Generate signed appcast
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          if [[ -z "${SPARKLE_ED_KEY:-}" ]]; then
+            echo "error: SPARKLE_ED_KEY repository secret is not set" >&2
+            exit 1
+          fi
+          printf '%s\n' "$SPARKLE_ED_KEY" | .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/" \
+            --link "https://github.com/${GITHUB_REPOSITORY}" \
+            dist
+          cat dist/appcast.xml
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.package.outputs.version }}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "dist/ExposeKit-${VERSION}.zip" dist/appcast.xml --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              "dist/ExposeKit-${VERSION}.zip" \
+              dist/appcast.xml \
+              --verify-tag \
+              --title "ExposeKit ${VERSION}" \
+              --generate-notes
+          fi

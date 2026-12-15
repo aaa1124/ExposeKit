@@ -26,15 +26,25 @@ separation.
 - `swift test --filter ExposeKitCoreTests.GeometryTests` — one suite; append
   `/testQuartzCocoaRoundTrip` for one case. Other suites: `SpatialNavigationTests`,
   `MissionControlDetectorTests`, `WindowDiscoveryTests`, `SettleGateTests`.
+- `swift package resolve` — fetch Sparkle 2 (done automatically by `swift build`). Sparkle CLI
+  tools (`generate_keys`, `generate_appcast`, `sign_update`) land in
+  `.build/artifacts/sparkle/Sparkle/bin/`.
 - `make build` — debug `swift build`; `make app` / `./Scripts/build-app.sh` — release
   `build/ExposeKit.app`; `make run` — build and open it.
-- `UNIVERSAL=1 ./Scripts/build-app.sh release` — universal build (what CI runs).
+- `UNIVERSAL=1 ./Scripts/build-app.sh release` — universal build (what CI runs). The script embeds
+  `Sparkle.framework` from `.build/artifacts`, adds the `@executable_path/../Frameworks` rpath, and
+  ad-hoc signs Sparkle's nested helpers before the app.
 - Debug: `EXPOSEKIT_DEBUG=1 build/ExposeKit.app/Contents/MacOS/ExposeKit`, then
   `tail -f ~/Library/Logs/ExposeKit/exposekit-debug.log`.
 - Use the `.app` for runtime and permission checks. `swift run` lacks the bundle `Info.plist`,
   `LSUIElement`, and the stable bundle identity macOS uses for TCC grants.
 - CI (`.github/workflows/build.yml`, `macos-15`) runs `swift test`, the universal build, and
   `lipo -info`. There is no lint/format/typecheck step.
+- Release CI (`.github/workflows/release.yml`) triggers on `v*` tags. It builds the universal app,
+  zips it, signs it with the `SPARKLE_ED_KEY` repository secret, generates `appcast.xml`, and
+  publishes both assets to the GitHub Release. The tag (minus `v`) must equal
+  `CFBundleShortVersionString` and `CFBundleVersion` must be greater than the build in the latest
+  published appcast, or the workflow fails.
 
 ## Environment
 
@@ -51,9 +61,12 @@ separation.
   overlays, status bar, onboarding, settings. The test target does not depend on it, so UI behavior
   is verified manually.
 - `Resources/Info.plist` — bundle metadata copied by the build script. Version lives here
-  (`CFBundleShortVersionString`, `CFBundleVersion`); `AppInfo` reads it.
-- `Scripts/build-app.sh` — builds, packages, and ad-hoc signs the `.app`. `Scripts/make-icon.py`
-  regenerates the icon (requires Pillow).
+  (`CFBundleShortVersionString`, `CFBundleVersion`); `AppInfo` reads it. Also holds Sparkle's
+  `SUFeedURL` (`releases/latest/download/appcast.xml`) and `SUPublicEDKey`; automatic update checks
+  are disabled so updates only happen when the user chooses Check for Updates.
+- `Scripts/build-app.sh` — builds, packages, and ad-hoc signs the `.app`, embedding
+  `Sparkle.framework` and signing its XPC services, `Updater.app`, and `Autoupdate` inside-out.
+  `Scripts/make-icon.py` regenerates the icon (requires Pillow).
 - `work/` — local, git-ignored REA (reverse-engineering analysis) evidence: the Mission Control Plus
   report, decompiled C, logs, and `mcp_arm64`. Never commit or ship it, and never copy its code or
   strings into `Sources/`; the README's clean-room claim depends on that separation. Do not execute
@@ -75,6 +88,12 @@ separation.
   `tccutil reset Accessibility io.github.exposekit.ExposeKit`, launch the `.app`, and use its
   “Open Accessibility Settings” prompt to add the current binary. Distribution needs a Developer ID
   and notarization.
+- In-app updates use Sparkle (`SPUStandardUpdaterController` in `AppDelegate`, menu item and
+  Settings button call `checkForUpdates`). Update archives are authenticated with Sparkle's EdDSA
+  signature, so ad-hoc signed builds can update; the `SUPublicEDKey` in `Info.plist` must match the
+  private key in the `SPARKLE_ED_KEY` GitHub secret. Never commit the private key. Because each
+  ad-hoc build changes code identity, users may still need to re-grant permissions after updating.
+  Installs older than the first Sparkle-enabled release cannot update in-app.
 - Window-server coordinates are Quartz (top-left origin); AppKit is Cocoa (bottom-left). Use
   `ScreenGeometry` and the main-display height. The 28×28 close button is at
   `(thumbnail.minX - 17, thumbnail.minY - 16)`; tests pin that geometry. Multi-display and
@@ -99,7 +118,8 @@ separation.
   icons; the toggle may look inert on current macOS. Check `hasSystemAppIcons` /
   `groupingEnabled` before "fixing" it.
 - Keep window data local: the README promises no screen recording, no analytics, and no network
-  access for window data.
+  access for window data. Sparkle is the only network client and only contacts GitHub Releases for
+  update checks/downloads.
 
 ## Manual verification
 
