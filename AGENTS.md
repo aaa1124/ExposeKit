@@ -95,7 +95,6 @@ separation.
   reuse preference key names from `work/strings.txt`. The bundle ID
   `io.github.exposekit.ExposeKit` is repeated in `Info.plist`, `AppInfo`, and the `os.Logger`
   subsystems; keep them consistent when renaming.
-- `AppInfo.repositoryURL` is a placeholder; replace it before publishing.
 - App-icon badges are intentionally suppressed when grouping is on or the system already draws
   icons; the toggle may look inert on current macOS. Check `hasSystemAppIcons` /
   `groupingEnabled` before "fixing" it.

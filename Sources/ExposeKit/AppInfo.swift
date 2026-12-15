@@ -8,7 +8,7 @@ enum AppInfo {
 
     /// Replace this before publishing so "Check for Updates…" and "Source"
     /// point at your repository.
-    static let repositoryURL = URL(string: "https://github.com/your-github-username/ExposeKit")!
+    static let repositoryURL = URL(string: "https://github.com/aaa1124/ExposeKit")!
     static let releasesURL = repositoryURL.appendingPathComponent("releases")
     static let issuesURL = repositoryURL.appendingPathComponent("issues")
 }
