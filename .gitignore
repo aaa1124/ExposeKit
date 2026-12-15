@@ -1,0 +1,14 @@
+.build/
+build/
+DerivedData/
+.DS_Store
+*.xcuserstate
+Resources/AppIcon.iconset/
+
+# Local reverse-engineering evidence/scratch. Never commit or ship third-party
+# app binaries, decompiled output, or unrelated APK analysis in this clean-room
+# repository; keep these directories local only.
+/work/
+/soul_apk/
+/tantan_apk/
+/start_tantan.sh
