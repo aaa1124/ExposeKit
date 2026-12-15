@@ -171,8 +171,8 @@ Control performs its normal activation/dismissal animation.
 
 ## Development
 
-Before publishing a fork or release, replace the placeholder repository URL in
-`Sources/ExposeKit/AppInfo.swift` so “Check for Updates…” and the Source link point at your repo.
+The repository URL in `Sources/ExposeKit/AppInfo.swift` drives “Check for Updates…” and the
+Source link.
 
 ```bash
 swift test
