@@ -9,6 +9,7 @@ struct SettingsView: View {
 
     @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted
     @State private var inputMonitoringGranted = Permissions.isInputMonitoringGranted
+    private let guidance = PermissionGuidance.current
 
     var body: some View {
         Form {
@@ -32,10 +33,12 @@ struct SettingsView: View {
                 HStack(spacing: 8) {
                     Image(systemName: accessibilityTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(accessibilityTrusted ? .green : .orange)
-                    Text(accessibilityTrusted ? "Accessibility access granted" : "Accessibility access is required")
+                    Text(accessibilityTrusted ? "\(guidance.permissionName) granted" : "\(guidance.permissionName) is required")
                     Spacer()
                     Button("Open Settings") {
-                        Permissions.requestAccessibility()
+                        if !guidance.requiresManualAdd {
+                            Permissions.requestAccessibility()
+                        }
                         Permissions.openAccessibilitySettings()
                     }
                     Button("Check Again") {
@@ -43,6 +46,24 @@ struct SettingsView: View {
                         onRefresh()
                     }
                 }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(guidance.settingsPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let note = guidance.note {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(Array(guidance.steps.enumerated()), id: \.offset) { index, step in
+                        Text("\(index + 1). \(step)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) {
                     Image(systemName: inputMonitoringGranted ? "checkmark.circle.fill" : "info.circle.fill")
                         .foregroundStyle(inputMonitoringGranted ? .green : .secondary)
@@ -53,7 +74,7 @@ struct SettingsView: View {
                         Permissions.openInputMonitoringSettings()
                     }
                 }
-                Text("ExposeKit reads window positions and titles through the Accessibility API. It does not record your screen or send window data anywhere.")
+                Text("ExposeKit reads window positions and titles through the Accessibility API (\(guidance.permissionName) on this macOS version). It does not record your screen or send window data anywhere.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

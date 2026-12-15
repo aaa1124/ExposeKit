@@ -9,6 +9,7 @@ private struct OnboardingView: View {
 
     @State private var trusted = Permissions.isAccessibilityTrusted
     @State private var inputMonitoringGranted = Permissions.isInputMonitoringGranted
+    private let guidance = PermissionGuidance.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -24,23 +25,41 @@ private struct OnboardingView: View {
                 }
             }
 
-            Text("ExposeKit adds a close button, window actions, and keyboard navigation to Mission Control. It needs Accessibility access to read window positions and press the real window buttons.")
+            Text("ExposeKit adds a close button, window actions, and keyboard navigation to Mission Control. It needs \(guidance.permissionName) access to read window positions and press the real window buttons.")
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Image(systemName: trusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(trusted ? .green : .orange)
-                    Text(trusted ? "Accessibility access granted" : "Accessibility access required")
+                    Text(trusted ? "\(guidance.permissionName) access granted" : "\(guidance.permissionName) access required")
                         .font(.headline)
                 }
-                Text("System Settings → Privacy & Security → Device Control and Data Access (Accessibility on earlier macOS)")
+                Text(guidance.settingsPath)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let note = guidance.note {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(guidance.steps.enumerated()), id: \.offset) { index, step in
+                        Text("\(index + 1). \(step)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack {
-                    Button("Open Accessibility Settings") {
-                        Permissions.requestAccessibility()
+                    Button(guidance.openButtonTitle) {
+                        if !guidance.requiresManualAdd {
+                            Permissions.requestAccessibility()
+                        }
                         Permissions.openAccessibilitySettings()
                     }
                     Button("Check Again") {
@@ -105,7 +124,7 @@ private struct OnboardingView: View {
             }
         }
         .padding(24)
-        .frame(width: 520, height: 540)
+        .frame(width: 560, height: 660)
         .onAppear {
             refreshPermissions()
             loginItem.refresh()

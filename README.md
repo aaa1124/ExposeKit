@@ -39,8 +39,16 @@ or artwork from the original app.
 ## Requirements
 
 - macOS 13 Ventura or later. Developed and tested on macOS 27.2 (Apple silicon).
-- **Accessibility** permission. Required to read window positions/titles and press the real
-  window buttons.
+- **Accessibility API access** — required to read window positions/titles and press the real
+  window buttons. The System Settings pane and grant flow depend on macOS version:
+  - macOS 13–26: **Privacy & Security → Accessibility**.
+  - macOS 27.0–27.2: **Privacy & Security → Device Control and Data Access**.
+  - macOS 27.3+: **Privacy & Security → System & App Protection Override**. Apple split the old
+    pane into that and an **Accessibility** pane that only holds assistive apps. macOS no longer
+    prompts: click **+**, choose `ExposeKit.app`, click **Override System Protections**, click
+    **OK** on each capability, then **Allow System & App Protection Override** and authenticate.
+    The onboarding and Settings windows show these steps automatically for the running macOS
+    version (`PermissionGuidance`).
 - **Input Monitoring** permission is recommended for keyboard shortcuts. On some macOS versions
   an Accessibility grant is enough for mouse event taps, but keyboard taps need Input Monitoring.
 - Xcode 16 or later to build. The project is a Swift Package, not an Xcode project.
@@ -61,14 +69,21 @@ UNIVERSAL=1 ./Scripts/build-app.sh
 
 The app is **ad-hoc signed** by the build script. That is enough for local use, but macOS ties
 Accessibility permission to the app's code identity: if you rebuild the binary, you may need to
-remove and re-add ExposeKit in System Settings → Privacy & Security → Accessibility (or
-“Device Control and Data Access” on macOS 27). For distribution, sign with a Developer ID and
-notarize.
+remove and re-add ExposeKit in the permissions pane for your macOS version (Accessibility on
+macOS 13–26, Device Control and Data Access on macOS 27.0–27.2, System & App Protection Override
+on macOS 27.3+). For distribution, sign with a Developer ID and notarize.
 
 ### First launch
 
-1. Open ExposeKit. The onboarding window asks for Accessibility. Click **Open Accessibility
-   Settings**, enable ExposeKit, then **Check Again**.
+1. Open ExposeKit. The onboarding window shows the pane and steps for your macOS version.
+   - macOS 13–26: open **System Settings → Privacy & Security → Accessibility**, turn on
+     ExposeKit, then **Check Again**.
+   - macOS 27.0–27.2: open **System Settings → Privacy & Security → Device Control and Data
+     Access**, turn on ExposeKit and allow it to control your Mac, then **Check Again**.
+   - macOS 27.3+: open **System Settings → Privacy & Security → System & App Protection
+     Override**, click **+**, choose `ExposeKit.app`, click **Override System Protections**,
+     click **OK** on each capability, click **Allow System & App Protection Override** and
+     authenticate, then **Check Again**. macOS 27.3 no longer prompts for this permission.
 2. Grant **Input Monitoring** if you want the keyboard shortcuts.
 3. Open Mission Control (swipe up, `⌃↑`, or F3). Hover a window; a white close button appears on its
    top-left corner.
@@ -88,6 +103,7 @@ Sources/
     WindowDiscovery.swift        CGWindowList + AX window matching, private window-ID bridge
     WindowActions.swift          AX close/minimize/hide/quit, synthetic click and pointer movement
     Permissions.swift            Accessibility + Input Monitoring helpers
+    PermissionGuidance.swift     Version-aware permission pane name and steps (macOS 27.3 split)
   ExposeKit/
     ExposeKitMain.swift          NSApplication entry point
     AppDelegate.swift            Wiring, launch, onboarding, termination
