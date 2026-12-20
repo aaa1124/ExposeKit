@@ -45,6 +45,8 @@ final class AppIconOverlayController {
 
         for (id, panel) in panels where !liveIDs.contains(id) {
             panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
             panels.removeValue(forKey: id)
             imageViews.removeValue(forKey: id)
             appliedFrames.removeValue(forKey: id)
@@ -54,6 +56,8 @@ final class AppIconOverlayController {
     func hide() {
         for panel in panels.values {
             panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
         }
         panels.removeAll()
         imageViews.removeAll()
@@ -80,6 +84,7 @@ final class AppIconOverlayController {
         panel.ignoresMouseEvents = true
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        panel.canHide = false
         panel.animationBehavior = .none
 
         let imageView = NSImageView(frame: NSRect(x: 0, y: 0, width: size, height: size))

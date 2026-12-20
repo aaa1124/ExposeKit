@@ -49,13 +49,27 @@ final class CloseButtonView: NSView {
 
 @MainActor
 final class CloseButtonOverlayController {
-    private var panel: NSPanel?
-    private let buttonView = CloseButtonView(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+    private struct PanelHandle {
+        let panel: NSPanel
+        let buttonView: CloseButtonView
+    }
+
+    private var handle: PanelHandle?
     private(set) var target: WindowSnapshot?
+    private(set) var shownAt: Date?
     private var closeButtonQuartzRect: CGRect = .zero
 
     var isVisible: Bool {
-        panel?.isVisible ?? false
+        handle?.panel.isVisible ?? false
+    }
+
+    var windowID: CGWindowID? {
+        guard let number = handle?.panel.windowNumber,
+              number > 0,
+              let id = UInt32(exactly: number) else {
+            return nil
+        }
+        return id
     }
 
     func show(for target: WindowSnapshot) {
@@ -78,18 +92,46 @@ final class CloseButtonOverlayController {
             mainScreenHeight: ScreenGeometry.mainScreenHeight
         )
 
-        let panel = ensurePanel()
-        panel.setFrame(cocoaRect, display: true)
-        DebugLog.write("overlay show target=\(target.id) quartz=\(quartzRect) level=\(panel.level.rawValue)")
-        buttonView.isHighlighted = false
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
+        let handle = ensurePanel()
+        handle.panel.setFrame(cocoaRect, display: true)
+        DebugLog.write("overlay show target=\(target.id) window=\(handle.panel.windowNumber) quartz=\(quartzRect) level=\(handle.panel.level.rawValue)")
+        handle.buttonView.isHighlighted = false
+        handle.panel.alphaValue = 1
+        handle.panel.orderFrontRegardless()
+        shownAt = Date()
     }
 
+    /// Fast hide for transient state changes (gaps, animations). Keeps the
+    /// session's panel alive so rapid hovering does not churn window creation.
     func hide() {
         target = nil
+        shownAt = nil
         closeButtonQuartzRect = .zero
-        panel?.orderOut(nil)
+        handle?.panel.orderOut(nil)
+    }
+
+    /// Disposes the underlying window so the next Mission Control session (or
+    /// recovery pass) gets a fresh WindowServer window ID and Space membership.
+    func teardown() {
+        target = nil
+        shownAt = nil
+        closeButtonQuartzRect = .zero
+        guard let handle else {
+            return
+        }
+        self.handle = nil
+        DebugLog.write("overlay teardown window=\(handle.panel.windowNumber)")
+        handle.panel.orderOut(nil)
+        handle.panel.contentView = nil
+        handle.panel.close()
+    }
+
+    func diagnosticSummary() -> String {
+        guard let panel = handle?.panel else {
+            return "panel=nil appHidden=\(NSApp.isHidden)"
+        }
+        let occlusionVisible = panel.occlusionState.contains(.visible)
+        return "windowNumber=\(panel.windowNumber) isVisible=\(panel.isVisible) onActiveSpace=\(panel.isOnActiveSpace) occlusionVisible=\(occlusionVisible) level=\(panel.level.rawValue) frame=\(panel.frame) appHidden=\(NSApp.isHidden)"
     }
 
     func contains(quartzPoint: CGPoint) -> Bool {
@@ -97,12 +139,12 @@ final class CloseButtonOverlayController {
     }
 
     func updateHover(quartzPoint: CGPoint) {
-        buttonView.isHighlighted = contains(quartzPoint: quartzPoint)
+        handle?.buttonView.isHighlighted = contains(quartzPoint: quartzPoint)
     }
 
-    private func ensurePanel() -> NSPanel {
-        if let panel {
-            return panel
+    private func ensurePanel() -> PanelHandle {
+        if let handle {
+            return handle
         }
 
         let panel = NSPanel(
@@ -118,14 +160,16 @@ final class CloseButtonOverlayController {
         panel.ignoresMouseEvents = true
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
-        panel.isFloatingPanel = true
-        panel.becomesKeyOnlyIfNeeded = true
+        panel.canHide = false
         panel.animationBehavior = .none
-        // `isFloatingPanel` resets the level to .floating, so set the custom
-        // level after it. Mission Control's shield is above normal windows.
+        // Mission Control's shield sits above normal windows; keep the close
+        // button at level 1000 so it composites above the overview.
         panel.level = NSWindow.Level(rawValue: 1000)
+
+        let buttonView = CloseButtonView(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
         panel.contentView = buttonView
-        self.panel = panel
-        return panel
+        let handle = PanelHandle(panel: panel, buttonView: buttonView)
+        self.handle = handle
+        return handle
     }
 }

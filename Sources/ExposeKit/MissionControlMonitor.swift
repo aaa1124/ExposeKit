@@ -24,6 +24,9 @@ final class MissionControlMonitor: EventTapDelegate {
     private let eventTap = EventTapController()
     private var generation = 0
     private var gate = SettleGate()
+    private var overlayWatchdog = OverlayVisibilityWatchdog()
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var defaultObservers: [NSObjectProtocol] = []
     private var nextEventTapAttempt = Date.distantPast
     private var pendingMiddleClickTarget: WindowSnapshot?
 
@@ -53,13 +56,15 @@ final class MissionControlMonitor: EventTapDelegate {
     }
 
     func start() {
+        startObservingSystemChanges()
         schedule(after: 0)
     }
 
     func stop() {
+        stopObservingSystemChanges()
         generation += 1
         eventTap.stop()
-        closeButtonOverlay.hide()
+        closeButtonOverlay.teardown()
         appIconOverlay.hide()
         WindowDiscovery.invalidateCache()
         windows = []
@@ -67,6 +72,7 @@ final class MissionControlMonitor: EventTapDelegate {
         pendingMiddleClickTarget = nil
         isMissionControlOpen = false
         gate.reset()
+        overlayWatchdog.resetSession()
         nextEventTapAttempt = .distantPast
         lastSnapshotWindows = []
         lastSnapshotAt = nil
@@ -74,6 +80,66 @@ final class MissionControlMonitor: EventTapDelegate {
 
     func refreshNow() {
         schedule(after: 0)
+    }
+
+    private func startObservingSystemChanges() {
+        guard workspaceObservers.isEmpty && defaultObservers.isEmpty else {
+            return
+        }
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleSystemEnvironmentChange(reason: "active space change")
+                }
+            }
+        )
+        workspaceObservers.append(
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleSystemEnvironmentChange(reason: "wake")
+                }
+            }
+        )
+        defaultObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleSystemEnvironmentChange(reason: "screen parameters change")
+                }
+            }
+        )
+    }
+
+    private func stopObservingSystemChanges() {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            workspaceCenter.removeObserver(observer)
+        }
+        workspaceObservers.removeAll()
+
+        for observer in defaultObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        defaultObservers.removeAll()
+    }
+
+    private func handleSystemEnvironmentChange(reason: String) {
+        DebugLog.write("overlay teardown due to \(reason)")
+        closeButtonOverlay.teardown()
+        appIconOverlay.hide()
+        overlayWatchdog.resetVisibility()
     }
 
     private func schedule(after delay: TimeInterval) {
@@ -90,7 +156,7 @@ final class MissionControlMonitor: EventTapDelegate {
     private func poll() {
         guard Permissions.isAccessibilityTrusted else {
             eventTap.stop()
-            closeButtonOverlay.hide()
+            closeButtonOverlay.teardown()
             appIconOverlay.hide()
             WindowDiscovery.invalidateCache()
             windows = []
@@ -98,6 +164,7 @@ final class MissionControlMonitor: EventTapDelegate {
             pendingMiddleClickTarget = nil
             isMissionControlOpen = false
             gate.reset()
+            overlayWatchdog.resetSession()
             nextEventTapAttempt = .distantPast
             schedule(after: 5)
             return
@@ -110,7 +177,7 @@ final class MissionControlMonitor: EventTapDelegate {
                 Self.log.info("Mission Control closed")
             }
             eventTap.stop()
-            closeButtonOverlay.hide()
+            closeButtonOverlay.teardown()
             appIconOverlay.hide()
             WindowDiscovery.invalidateCache()
             windows = []
@@ -118,6 +185,7 @@ final class MissionControlMonitor: EventTapDelegate {
             pendingMiddleClickTarget = nil
             isMissionControlOpen = false
             gate.reset()
+            overlayWatchdog.resetSession()
             nextEventTapAttempt = .distantPast
             schedule(after: 0.5)
             return
@@ -130,6 +198,8 @@ final class MissionControlMonitor: EventTapDelegate {
                 .map { "layer=\($0.layer) name=\($0.name.isEmpty ? "<hidden>" : $0.name) bounds=\($0.bounds)" }
                 .joined(separator: " | ")
             DebugLog.write("MC open; WindowManager: \(windowManager)")
+            closeButtonOverlay.teardown()
+            overlayWatchdog.resetSession()
             gate.open(at: now)
             nextEventTapAttempt = .distantPast
             pendingMiddleClickTarget = nil
@@ -155,6 +225,7 @@ final class MissionControlMonitor: EventTapDelegate {
             // the close button along with the animating thumbnails.
             DebugLog.write("overlay dismissed")
             hideOverlays()
+            overlayWatchdog.resetVisibility()
             hoveredWindow = nil
             pendingMiddleClickTarget = nil
         }
@@ -166,9 +237,28 @@ final class MissionControlMonitor: EventTapDelegate {
         }
 
         if isSettled {
-            updateHover(at: currentQuartzMousePoint())
+            let mousePoint = currentQuartzMousePoint()
+            var recoveryTarget: WindowSnapshot?
+            if overlayWatchdog.shouldRecover(
+                expectedWindowID: closeButtonOverlay.windowID,
+                shownAt: closeButtonOverlay.shownAt,
+                in: raw,
+                at: now
+            ) {
+                let diagnostics = closeButtonOverlay.diagnosticSummary()
+                Self.log.warning("Close button overlay missing from on-screen window list; recreating panel (\(diagnostics, privacy: .public))")
+                DebugLog.write("overlay watchdog recovery: \(diagnostics)")
+                if let current = closeButtonOverlay.target,
+                   closeButtonOverlay.contains(quartzPoint: mousePoint),
+                   let refreshed = windows.first(where: { $0.id == current.id && $0.pid == current.pid }) {
+                    recoveryTarget = refreshed
+                }
+                closeButtonOverlay.teardown()
+            }
+            updateHover(at: mousePoint, fallbackTarget: recoveryTarget)
         } else {
             closeButtonOverlay.hide()
+            overlayWatchdog.resetVisibility()
             hoveredWindow = nil
         }
         appIconOverlay.update(
@@ -187,7 +277,7 @@ final class MissionControlMonitor: EventTapDelegate {
         )
     }
 
-    private func updateHover(at point: CGPoint) {
+    private func updateHover(at point: CGPoint, fallbackTarget: WindowSnapshot? = nil) {
         var target: WindowSnapshot?
 
         if let underPointer = WindowActions.window(under: point, in: windows) {
@@ -197,12 +287,15 @@ final class MissionControlMonitor: EventTapDelegate {
             // The close button intentionally straddles the thumbnail's top-left
             // corner, so keep it alive while the pointer is on the button.
             target = current
+        } else if let fallbackTarget {
+            target = fallbackTarget
         }
 
         hoveredWindow = target
 
         guard settings.closeButtonEnabled, let target else {
             closeButtonOverlay.hide()
+            overlayWatchdog.resetVisibility()
             return
         }
 
@@ -222,6 +315,7 @@ final class MissionControlMonitor: EventTapDelegate {
         DebugLog.write("overlay dismissed")
         gate.dismiss(at: Date())
         hideOverlays()
+        overlayWatchdog.resetVisibility()
         hoveredWindow = nil
         pendingMiddleClickTarget = nil
     }
